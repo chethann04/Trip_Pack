@@ -11,9 +11,12 @@ import '../../core/config/app_config.dart';
 import '../../core/db/app_database.dart';
 import '../../core/db/demo_seed.dart';
 import '../../core/providers.dart';
+import '../../core/providers/active_trip_provider.dart';
 import '../../core/theme/liquid_glass.dart';
 import '../../core/utils/tile_estimator.dart';
 import '../pack/maplibre_offline_service.dart';
+import '../trips/add_to_trip_sheet.dart';
+import 'dynamic_island.dart';
 import 'ios_tab_pages.dart';
 
 enum _ShellTab { map, timeline, pack, group }
@@ -386,6 +389,18 @@ class _LiquidGlassShellState extends ConsumerState<LiquidGlassShell> {
       });
       _showToast('Saved locally · Queued for sync', tone: 'warn');
     }
+    // Keep Dynamic Island progress synced when a trip is running
+    final active = ref.read(activeTripProvider);
+    if (active != null && active.tripId == stop.tripId) {
+      final stops = await ref.read(tripRepositoryProvider).getDayStops(stop.tripId, stop.dayIndex);
+      final done = stops.where((s) => s.visitedAt != null).length;
+      final next = stops.where((s) => s.visitedAt == null).cast<Stop?>().firstOrNull;
+      ref.read(activeTripProvider.notifier).updateProgress(
+            nextStopName: next?.name ?? 'All stops visited',
+            stopsDone: done,
+            stopsTotal: stops.length,
+          );
+    }
   }
 
   Future<void> _openAddStopSheet(Trip trip) async {
@@ -403,132 +418,322 @@ class _LiquidGlassShellState extends ConsumerState<LiquidGlassShell> {
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         final g = GlassPalette.of(ctx);
+        final isDark = g.isDark;
+        final sheetBg = isDark ? const Color(0xFF000000) : const Color(0xFFF2F2F7);
+        final cardBg = isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF);
+        final sepColor = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA);
+        final segBg = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA);
+
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                12,
-                0,
-                12,
-                MediaQuery.of(ctx).viewInsets.bottom + 14,
+            final canSave = nameCtrl.text.trim().isNotEmpty;
+            return Container(
+              margin: EdgeInsets.only(top: MediaQuery.of(ctx).padding.top + 36),
+              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              decoration: BoxDecoration(
+                color: sheetBg,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
               ),
-              child: GlassSurface(
-                strong: true,
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: g.hairline,
-                          borderRadius: BorderRadius.circular(99),
+              child: SafeArea(
+                top: false,
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Grabber
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white24 : Colors.black26,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Add Offline Waypoint',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: g.text),
-                    ),
-                    Text(
-                      _forestOffline
-                          ? 'Forest Mode: saved to local SQLite & queued'
-                          : 'Saved locally & ready to sync',
-                      style: TextStyle(fontSize: 12, color: g.textMuted),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Stop Name',
-                        hintText: 'e.g., Jhari Falls Jeep Point',
+                      // iOS Navigation Header: Cancel | New Waypoint | Save
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                        child: Row(
+                          children: [
+                            CupertinoButton(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w400,
+                                  color: g.accent,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                'New Waypoint',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                  color: g.text,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                            ),
+                            CupertinoButton(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              onPressed: canSave ? () => Navigator.pop(ctx, true) : null,
+                              child: Text(
+                                'Save',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: canSave ? g.accent : g.textMuted.withValues(alpha: 0.45),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: day,
-                            decoration: const InputDecoration(labelText: 'Day'),
-                            items: const [
-                              DropdownMenuItem(value: 0, child: Text('Day 1')),
-                              DropdownMenuItem(value: 1, child: Text('Day 2')),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setSheetState(() => day = v);
-                            },
-                          ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Group 1: Name & Note
+                            Container(
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                children: [
+                                  CupertinoTextField(
+                                    controller: nameCtrl,
+                                    autofocus: true,
+                                    placeholder: 'Stop Name (e.g., Jhari Falls)',
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                                    style: TextStyle(fontSize: 16, color: g.text),
+                                    placeholderStyle: TextStyle(
+                                      fontSize: 16,
+                                      color: g.textMuted.withValues(alpha: 0.7),
+                                    ),
+                                    decoration: const BoxDecoration(),
+                                    onChanged: (_) => setSheetState(() {}),
+                                  ),
+                                  Divider(height: 1, indent: 16, color: sepColor),
+                                  CupertinoTextField(
+                                    controller: noteCtrl,
+                                    maxLines: 3,
+                                    minLines: 2,
+                                    placeholder: 'Trail or forest note (saved offline)',
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                    style: TextStyle(fontSize: 15, color: g.text),
+                                    placeholderStyle: TextStyle(
+                                      fontSize: 15,
+                                      color: g.textMuted.withValues(alpha: 0.7),
+                                    ),
+                                    decoration: const BoxDecoration(),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 14, bottom: 6),
+                              child: Text(
+                                'SCHEDULE',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.4,
+                                  color: g.textMuted,
+                                ),
+                              ),
+                            ),
+                            // Group 2: Day & Time
+                            Container(
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                    child: Row(
+                                      children: [
+                                        Text('Day', style: TextStyle(fontSize: 16, color: g.text)),
+                                        const Spacer(),
+                                        Row(
+                                          children: [
+                                            for (final d in const [(0, 'Day 1'), (1, 'Day 2')])
+                                              Padding(
+                                                padding: const EdgeInsets.only(left: 6),
+                                                child: CupertinoButton(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                                  minimumSize: const Size(0, 32),
+                                                  color: day == d.$1 ? g.accent : segBg,
+                                                  borderRadius: BorderRadius.circular(999),
+                                                  onPressed: () {
+                                                    HapticFeedback.selectionClick();
+                                                    setSheetState(() => day = d.$1);
+                                                  },
+                                                  child: Text(
+                                                    d.$2,
+                                                    style: TextStyle(
+                                                      fontSize: 13,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: day == d.$1 ? Colors.white : g.text,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Divider(height: 1, indent: 16, color: sepColor),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                    child: Row(
+                                      children: [
+                                        Text('Time', style: TextStyle(fontSize: 16, color: g.text)),
+                                        const SizedBox(width: 16),
+                                        Expanded(
+                                          child: CupertinoTextField(
+                                            controller: timeCtrl,
+                                            textAlign: TextAlign.end,
+                                            placeholder: '16:15',
+                                            padding: const EdgeInsets.symmetric(vertical: 8),
+                                            style: TextStyle(fontSize: 16, color: g.accent, fontWeight: FontWeight.w600),
+                                            placeholderStyle: TextStyle(fontSize: 16, color: g.textMuted),
+                                            decoration: const BoxDecoration(),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 14, bottom: 6),
+                              child: Text(
+                                'TRAIL CONDITIONS',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.4,
+                                  color: g.textMuted,
+                                ),
+                              ),
+                            ),
+                            // Group 3: Elevation & Signal
+                            Container(
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                    child: Row(
+                                      children: [
+                                        Text('Elevation', style: TextStyle(fontSize: 16, color: g.text)),
+                                        const SizedBox(width: 16),
+                                        Expanded(
+                                          child: CupertinoTextField(
+                                            controller: elevCtrl,
+                                            textAlign: TextAlign.end,
+                                            placeholder: '1,240 m',
+                                            padding: const EdgeInsets.symmetric(vertical: 8),
+                                            style: TextStyle(fontSize: 16, color: g.text),
+                                            placeholderStyle: TextStyle(fontSize: 16, color: g.textMuted),
+                                            decoration: const BoxDecoration(),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Divider(height: 1, indent: 16, color: sepColor),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text('Expected Signal', style: TextStyle(fontSize: 16, color: g.text)),
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            for (final s in const ['No Signal', 'Weak', '4G Good'])
+                                              Expanded(
+                                                child: Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                                                  child: CupertinoButton(
+                                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                                    minimumSize: const Size(0, 34),
+                                                    color: signal == s ? g.accent : segBg,
+                                                    borderRadius: BorderRadius.circular(999),
+                                                    onPressed: () {
+                                                      HapticFeedback.selectionClick();
+                                                      setSheetState(() => signal = s);
+                                                    },
+                                                    child: Text(
+                                                      s,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        fontWeight: FontWeight.w600,
+                                                        color: signal == s ? Colors.white : g.text,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              child: Text(
+                                _forestOffline
+                                    ? 'Forest Mode is active. This waypoint will be saved locally to SQLite and queued for sync.'
+                                    : 'Saved locally to SQLite and ready to sync with your group.',
+                                style: TextStyle(fontSize: 12, color: g.textMuted),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            CupertinoButton(
+                              color: canSave ? g.accent : g.textMuted.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(999),
+                              padding: const EdgeInsets.symmetric(vertical: 15),
+                              onPressed: canSave ? () => Navigator.pop(ctx, true) : null,
+                              child: const Text(
+                                'Save Waypoint',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: timeCtrl,
-                            decoration: const InputDecoration(labelText: 'Time'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: elevCtrl,
-                            decoration: const InputDecoration(labelText: 'Elevation'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: signal,
-                            decoration: const InputDecoration(labelText: 'Signal'),
-                            items: const [
-                              DropdownMenuItem(value: 'No Signal', child: Text('No Signal')),
-                              DropdownMenuItem(value: 'Weak', child: Text('Weak')),
-                              DropdownMenuItem(value: '4G Good', child: Text('4G Good')),
-                            ],
-                            onChanged: (v) {
-                              if (v != null) setSheetState(() => signal = v);
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: noteCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        labelText: 'Trail / Forest Note',
-                        hintText: 'Offline note visible to the whole group...',
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        CupertinoButton(
-                          onPressed: () => Navigator.pop(ctx, false),
-                          child: const Text('Cancel'),
-                        ),
-                        CupertinoButton(
-                          color: g.accent,
-                          borderRadius: BorderRadius.circular(99),
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                          onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text(
-                            'Save Waypoint',
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -747,6 +952,20 @@ class _LiquidGlassShellState extends ConsumerState<LiquidGlassShell> {
                   ],
                 ),
               ),
+            ),
+          ),
+
+          // Live iOS Dynamic Island Pill (visible across all tabs when trip is running)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: DynamicIslandBar(
+              onStop: () {
+                _gpsTimer?.cancel();
+                setState(() => _gpsRunning = false);
+                _showToast('Trip stopped', tone: 'warn');
+              },
             ),
           ),
 
@@ -1085,7 +1304,7 @@ class _LiquidGlassShellState extends ConsumerState<LiquidGlassShell> {
             bottom: 92,
             child: SafeArea(
               top: false,
-              child: _buildMapStopCard(g, stops),
+              child: _buildMapStopCard(g, trip, stops),
             ),
           ),
       ],
@@ -1105,7 +1324,7 @@ class _LiquidGlassShellState extends ConsumerState<LiquidGlassShell> {
     );
   }
 
-  Widget _buildMapStopCard(GlassPalette g, List<Stop> stops) {
+  Widget _buildMapStopCard(GlassPalette g, Trip trip, List<Stop> stops) {
     final stop = stops.firstWhere(
       (s) => s.id == _selectedStopId,
       orElse: () => stops.first,
@@ -1113,6 +1332,13 @@ class _LiquidGlassShellState extends ConsumerState<LiquidGlassShell> {
     final meta = parseStopMeta(stop);
     final totalKm = _totalDistanceKm(stops).toStringAsFixed(1);
     final gpsInfo = _gpsRunning ? _interpolatedGps(stops) : null;
+    final activeTrip = ref.watch(activeTripProvider);
+    final isTripRunning = activeTrip != null && activeTrip.tripId == trip.id;
+    final visitedCount = stops.where((s) => s.visitedAt != null).length;
+    final nextUnvisited = stops
+        .where((s) => s.visitedAt == null)
+        .cast<Stop?>()
+        .firstOrNull;
 
     return GlassSurface(
       strong: true,
@@ -1211,6 +1437,85 @@ class _LiquidGlassShellState extends ConsumerState<LiquidGlassShell> {
                   '${stop.lat.toStringAsFixed(2)}, ${stop.lng.toStringAsFixed(2)}',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: g.textMuted),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Core Start / Stop Trip + Add to Trip pill bar
+          Row(
+            children: [
+              Expanded(
+                child: CupertinoButton(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  minimumSize: const Size(0, 38),
+                  color: isTripRunning
+                      ? const Color(0xFFFF3B30)
+                      : const Color(0xFF34C759),
+                  borderRadius: BorderRadius.circular(999),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    if (isTripRunning) {
+                      ref.read(activeTripProvider.notifier).stopTrip();
+                      _gpsTimer?.cancel();
+                      setState(() => _gpsRunning = false);
+                      _showToast('Trip stopped', tone: 'warn');
+                    } else {
+                      ref.read(activeTripProvider.notifier).startTrip(
+                            tripId: trip.id,
+                            tripTitle: trip.title,
+                            nextStopName: nextUnvisited?.name ?? stop.name,
+                            stopsDone: visitedCount,
+                            stopsTotal: stops.length,
+                          );
+                      if (!_gpsRunning) _toggleGpsSim(stops);
+                      _showToast('Trip started · Live in Dynamic Island');
+                    }
+                  },
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        isTripRunning
+                            ? CupertinoIcons.stop_fill
+                            : CupertinoIcons.play_fill,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        isTripRunning ? 'Stop Trip' : 'Start Trip',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                minimumSize: const Size(0, 38),
+                color: g.bgSubtle,
+                borderRadius: BorderRadius.circular(999),
+                onPressed: () => showAddToTripSheet(
+                  context: context,
+                  name: stop.name,
+                  lat: stop.lat,
+                  lng: stop.lng,
+                  category: stop.category,
+                  osmId: stop.osmId,
+                ),
+                child: Text(
+                  'Add to Trip',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: g.accent,
+                  ),
                 ),
               ),
             ],

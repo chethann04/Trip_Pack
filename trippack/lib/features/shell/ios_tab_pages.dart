@@ -193,38 +193,14 @@ class _TimelineTabPageState extends State<TimelineTabPage> {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    // iOS Segmented Control
-                    SizedBox(
-                      width: double.infinity,
-                      child: CupertinoSlidingSegmentedControl<int>(
-                        groupValue: _filterDay,
-                        backgroundColor: isDark
-                            ? const Color(0xFF1C1C1E)
-                            : const Color(0xFFE5E5EA),
-                        thumbColor: isDark
-                            ? const Color(0xFF3A3A3C)
-                            : Colors.white,
-                        children: {
-                          -1: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text('All', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: g.text)),
-                          ),
-                          0: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text('Day 1', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: g.text)),
-                          ),
-                          1: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text('Day 2', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: g.text)),
-                          ),
-                        },
-                        onValueChanged: (v) {
-                          if (v != null) {
-                            HapticFeedback.selectionClick();
-                            setState(() => _filterDay = v);
-                          }
-                        },
-                      ),
+                    // Native iOS Pill Segmented Control
+                    _IosPillToggle<int>(
+                      value: _filterDay,
+                      options: const [(-1, 'All'), (0, 'Day 1'), (1, 'Day 2')],
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _filterDay = v);
+                      },
                     ),
                   ],
                 ),
@@ -586,8 +562,8 @@ class PackTabPage extends StatelessWidget {
                       Expanded(
                         child: CupertinoButton(
                           color: g.accent,
-                          borderRadius: BorderRadius.circular(14),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          borderRadius: BorderRadius.circular(999),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
                           onPressed: isDownloading ? null : onDownload,
                           child: Text(
                             isDownloading
@@ -597,7 +573,7 @@ class PackTabPage extends StatelessWidget {
                                     : 'Download Pack',
                             style: const TextStyle(
                               fontSize: 15,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                               color: Colors.white,
                             ),
                           ),
@@ -606,14 +582,14 @@ class PackTabPage extends StatelessWidget {
                       const SizedBox(width: 10),
                       CupertinoButton(
                         color: g.roseSoft,
-                        borderRadius: BorderRadius.circular(14),
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                        borderRadius: BorderRadius.circular(999),
+                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
                         onPressed: (!isDownloaded || isDownloading) ? null : onPurge,
                         child: Text(
                           'Purge',
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                             color: g.rose,
                           ),
                         ),
@@ -716,7 +692,7 @@ class _StorageChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
         decoration: BoxDecoration(
           color: _iosBg(isDark),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(999),
         ),
         child: Column(
           children: [
@@ -731,6 +707,86 @@ class _StorageChip extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Smooth pill-shaped iOS segmented toggle (no boxy square corners).
+class _IosPillToggle<T> extends StatelessWidget {
+  const _IosPillToggle({
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final T value;
+  final List<(T, String)> options;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = GlassPalette.of(context);
+    final isDark = g.isDark;
+    final activeIdx = options.indexWhere((o) => o.$1 == value).clamp(0, options.length - 1);
+
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1C1C1E) : const Color(0xFFE5E5EA),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth / options.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                left: activeIdx * w,
+                top: 0,
+                bottom: 0,
+                width: w,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF3A3A3C) : Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (final opt in options)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onChanged(opt.$1),
+                        child: Center(
+                          child: Text(
+                            opt.$2,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: opt.$1 == value ? FontWeight.w600 : FontWeight.w500,
+                              color: g.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }

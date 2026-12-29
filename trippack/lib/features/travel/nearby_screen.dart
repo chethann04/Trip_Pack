@@ -6,6 +6,7 @@ import '../../core/config/app_config.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/offline_status.dart';
+import '../trips/add_to_trip_sheet.dart';
 
 class NearbyScreen extends ConsumerStatefulWidget {
   const NearbyScreen({super.key, required this.tripId});
@@ -193,30 +194,18 @@ class _NearbyScreenState extends ConsumerState<NearbyScreen> {
                                             ),
                                             const Spacer(),
                                             FilledButton(
-                                              onPressed: () async {
-                                                await ref
-                                                    .read(
-                                                        tripRepositoryProvider)
-                                                    .addStop(
-                                                      tripId: widget.tripId,
-                                                      dayIndex: 0,
-                                                      name: p.name,
-                                                      lat: p.lat,
-                                                      lng: p.lng,
-                                                      category: p.category,
-                                                      osmId: p.osmId,
-                                                    );
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(context)
-                                                      .showSnackBar(
-                                                    SnackBar(
-                                                      content: Text(
-                                                          'Added ${p.name} to Day 1'),
-                                                    ),
-                                                  );
-                                                }
-                                              },
-                                              child: const Text('Add'),
+                                              style: FilledButton.styleFrom(
+                                                shape: const StadiumBorder(),
+                                              ),
+                                              onPressed: () => showAddToTripSheet(
+                                                context: context,
+                                                name: p.name,
+                                                lat: p.lat,
+                                                lng: p.lng,
+                                                category: p.category,
+                                                osmId: p.osmId,
+                                              ),
+                                              child: const Text('Add to Trip'),
                                             ),
                                           ],
                                         ),

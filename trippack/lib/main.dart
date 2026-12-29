@@ -5,6 +5,8 @@ import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/liquid_glass.dart';
 import 'core/utils/crash_logger.dart';
+import 'features/onboarding/login_screen.dart';
+import 'features/onboarding/splash_motion_screen.dart';
 import 'features/pack/download_pack_screen.dart';
 import 'features/pack/spike_offline_map_screen.dart';
 import 'features/planner/add_place_screen.dart';
@@ -30,8 +32,16 @@ Future<void> main() async {
 }
 
 final _router = GoRouter(
-  initialLocation: '/',
+  initialLocation: '/splash',
   routes: [
+    GoRoute(
+      path: '/splash',
+      builder: (_, _) => const SplashMotionScreen(),
+    ),
+    GoRoute(
+      path: '/login',
+      builder: (_, _) => const LoginScreen(),
+    ),
     GoRoute(
       path: '/',
       builder: (_, _) => const LiquidGlassShell(),

@@ -7,6 +7,7 @@ import '../../core/config/app_config.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/offline_status.dart';
+import '../trips/add_to_trip_sheet.dart';
 
 class AddPlaceScreen extends ConsumerStatefulWidget {
   const AddPlaceScreen({
@@ -59,16 +60,15 @@ class _AddPlaceScreenState extends ConsumerState<AddPlaceScreen> {
   }
 
   Future<void> _addPlace(SearchResultPlace p) async {
-    await ref.read(tripRepositoryProvider).addStop(
-          tripId: widget.tripId,
-          dayIndex: widget.dayIndex,
-          name: p.name,
-          lat: p.lat,
-          lng: p.lng,
-          category: p.category,
-          osmId: p.osmId,
-        );
-    if (mounted) context.pop();
+    await showAddToTripSheet(
+      context: context,
+      name: p.name,
+      lat: p.lat,
+      lng: p.lng,
+      category: p.category,
+      osmId: p.osmId,
+      defaultDayIndex: widget.dayIndex,
+    );
   }
 
   Future<void> _addManualCoordinate() async {
@@ -202,8 +202,11 @@ class _AddPlaceScreenState extends ConsumerState<AddPlaceScreen> {
                                       r.label.isNotEmpty ? r.label : r.category,
                                     ),
                                     trailing: FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        shape: const StadiumBorder(),
+                                      ),
                                       onPressed: () => _addPlace(r),
-                                      child: const Text('Add'),
+                                      child: const Text('Add to Trip'),
                                     ),
                                   ),
                                 );

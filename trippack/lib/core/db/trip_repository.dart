@@ -263,6 +263,82 @@ class TripRepository {
         .getSingle());
   }
 
+  /// Inserts a stop into a trip as `start`, `intermediate` (between start & end),
+  /// or `end`, keeping positions cleanly normalized.
+  Future<Stop> insertStopAtPlacement({
+    required String tripId,
+    required int dayIndex,
+    required String name,
+    required double lat,
+    required double lng,
+    required String placement, // 'start' | 'intermediate' | 'end'
+    String category = 'place',
+    int visitMinutes = 45,
+    String note = '',
+    String? osmId,
+  }) async {
+    final now = DateTime.now().toUtc();
+    final id = _uuid.v4();
+    final existing = await getDayStops(tripId, dayIndex);
+
+    double position;
+    if (existing.isEmpty) {
+      position = 1000.0;
+    } else if (placement == 'start') {
+      position = existing.first.position - 1000.0;
+    } else if (placement == 'intermediate' && existing.length >= 2) {
+      // Insert just before the final (End) stop so Start stays first & End stays last.
+      final beforeEnd = existing[existing.length - 2];
+      final endStop = existing.last;
+      position = (beforeEnd.position + endStop.position) / 2.0;
+    } else {
+      position = existing.last.position + 1000.0;
+    }
+
+    final companion = StopsCompanion.insert(
+      id: id,
+      tripId: tripId,
+      dayIndex: dayIndex,
+      position: position,
+      name: name.trim(),
+      lat: lat,
+      lng: lng,
+      category: Value(category),
+      visitMinutes: Value(visitMinutes),
+      note: Value(note),
+      osmId: Value(osmId),
+      updatedAt: now,
+    );
+
+    await db.transaction(() async {
+      await db.into(db.stops).insert(companion);
+      await _bumpPlanVersion(tripId, now);
+      await _enqueue(
+        entityType: 'stop',
+        entityId: id,
+        tripId: tripId,
+        operation: 'upsert',
+        payload: {
+          'id': id,
+          'trip_id': tripId,
+          'day_index': dayIndex,
+          'position': position,
+          'name': name.trim(),
+          'lat': lat,
+          'lng': lng,
+          'category': category,
+          'visit_minutes': visitMinutes,
+          'note': note,
+          'osm_id': osmId,
+          'updated_at': now.toIso8601String(),
+        },
+      );
+    });
+
+    return (await (db.select(db.stops)..where((s) => s.id.equals(id)))
+        .getSingle());
+  }
+
   Future<void> updateStop({
     required String stopId,
     String? name,
